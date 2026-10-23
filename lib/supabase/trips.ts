@@ -206,6 +206,31 @@ export async function deleteTrip(
   return true;
 }
 
+export interface TripStats {
+  trips: number;
+  /** 올해(이 기기 시각) 떠난 여행 수. */
+  thisYear: number;
+}
+
+/** 내 정보의 숫자 칸 — 여행 수와 올해 떠난 여행 수. 떠난 날만 읽어 가볍다. 못 읽으면 null. */
+export async function fetchTripStats(
+  supabase: SupabaseClient,
+  userId: string,
+  now: Date = new Date(),
+): Promise<TripStats | null> {
+  try {
+    const { data, error } = await supabase.from("trips").select("started_on").eq("user_id", userId);
+    if (error || !data) return null;
+    const year = `${now.getFullYear()}-`;
+    return {
+      trips: data.length,
+      thisYear: data.filter((row) => String((row as { started_on: string }).started_on).startsWith(year)).length,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** 저장해 둔 여행을 최근 순으로. */
 export async function fetchTrips(
   supabase: SupabaseClient,

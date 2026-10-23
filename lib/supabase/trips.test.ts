@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import { overlapsSaved, tripRange, type DateRange } from "./trips";
+import { fetchTripStats, overlapsSaved, tripRange, type DateRange } from "./trips";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Shot, Trip } from "@/lib/photo/types";
 
 function trip(dates: string[]): Trip {
@@ -69,5 +70,19 @@ describe("overlapsSaved", () => {
     ];
     expect(overlapsSaved({ start: "2026-07-25", end: "2026-07-25" }, many)).toBe(true);
     expect(overlapsSaved({ start: "2026-08-29", end: "2026-08-29" }, many)).toBe(false);
+  });
+});
+
+describe("fetchTripStats · 내 정보의 숫자 칸", () => {
+  const client = (rows: { started_on: string }[] | null, fail = false) =>
+    ({ from: () => ({ select: () => ({ eq: async () => (fail ? { data: null, error: { message: "x" } } : { data: rows, error: null }) }) }) }) as unknown as SupabaseClient;
+
+  it("여행 수와 올해 떠난 여행 수를 센다", async () => {
+    const rows = [{ started_on: "2026-03-01" }, { started_on: "2026-10-02" }, { started_on: "2025-12-30" }];
+    expect(await fetchTripStats(client(rows), "u", new Date("2026-10-23T09:00"))).toEqual({ trips: 3, thisYear: 2 });
+  });
+
+  it("못 읽으면 null", async () => {
+    expect(await fetchTripStats(client(null, true), "u")).toBeNull();
   });
 });

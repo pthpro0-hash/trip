@@ -127,9 +127,9 @@ export function PhotoQuotaView({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="self-start rounded-full bg-bg-subtle px-4 py-2 text-[14px] font-medium text-text ring-1 ring-line transition hover:bg-line"
+          className="self-start text-[14px] font-semibold text-accent transition hover:text-accent-hover"
         >
-          등업 신청
+          등업 신청<span aria-hidden="true"> ›</span>
         </button>
       )}
 

@@ -35,7 +35,7 @@ vi.mock("@/lib/supabase/spotSuggestions", () => ({
   countPendingSuggestions: async () => state.waiting,
 }));
 
-const { MyInfo } = await import("./MyInfo");
+const { MyInfo, MyInfoView } = await import("./MyInfo");
 
 const hrefOf = (name: string | RegExp) => screen.getByRole("link", { name }).getAttribute("href");
 
@@ -272,5 +272,39 @@ describe("MyInfo · 내 정보 메뉴", () => {
     render(<MyInfo />);
     expect(screen.queryByRole("link", { name: "로그인하기" })).toBeNull();
     expect(screen.getByText("불러오는 중…")).toBeTruthy();
+  });
+});
+
+/*
+  A안 — 위에서부터 프로필 카드(사진·이름·어떤 계정), 내 기록 숫자 세 칸, 사진 보관, 아이콘이 붙은 메뉴 묶음.
+*/
+describe("MyInfoView · 프로필 카드와 내 기록", () => {
+  const base = { unread: 0, signingOut: false, onSignOut: () => undefined };
+
+  it("사진이 없으면 이름 첫 글자를 둥글게 보이고, 어떤 계정으로 들어왔는지 적는다", () => {
+    render(<MyInfoView {...base} state={{ name: "박태희", provider: "kakao" }} />);
+    const card = screen.getByRole("region", { name: "내 계정" });
+    expect(within(card).getByText("박태희")).toBeTruthy();
+    expect(within(card).getByText("카카오로 로그인")).toBeTruthy();
+    expect(card.textContent).toContain("박");
+    expect(card.querySelector("img")).toBeNull();
+  });
+
+  it("내 기록 숫자 세 칸 — 여행 · 사진 · 올해 여행. 모르는 칸은 —", () => {
+    const { rerender } = render(<MyInfoView {...base} state={{ name: "박태희" }} stats={{ trips: 23, photos: 1240, thisYear: 6 }} />);
+    const stats = screen.getByLabelText("내 기록");
+    expect(stats.textContent).toContain("23");
+    expect(stats.textContent).toContain("1,240");
+    expect(stats.textContent).toContain("6");
+    expect(stats.textContent).toContain("올해 여행");
+    rerender(<MyInfoView {...base} state={{ name: "박태희" }} stats={{ trips: 23, photos: null, thisYear: 6 }} />);
+    expect(screen.getByLabelText("내 기록").textContent).toContain("—");
+  });
+
+  it("메뉴 줄마다 아이콘이 있다 — 글을 읽지 않아도 알아보게", () => {
+    render(<MyInfoView {...base} state={{ name: "박태희" }} />);
+    for (const name of [/^가족 공유/, /^가족 사진첩/, /^도움말/]) {
+      expect(screen.getByRole("link", { name }).querySelector("svg")).not.toBeNull();
+    }
   });
 });
