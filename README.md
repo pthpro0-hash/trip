@@ -5,12 +5,12 @@
 ## 시작하기
 
 1. `.env.local.example`을 `.env.local`로 복사하고 카카오맵 JavaScript 키를 채워넣는다.
-2. `npm install`
-3. `npm run dev` → http://localhost:3000
+2. `pnpm install`
+3. `pnpm dev` → http://localhost:3000
 
 ## 테스트
 
-`npm test`
+`pnpm test`
 
 ## 배포 (Vercel)
 
