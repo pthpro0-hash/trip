@@ -90,6 +90,8 @@ export interface R2File {
   bytes: number;
   /** 올린 시각(ISO). 방금 올려 아직 기록에 없는 파일을 가려내는 데 쓴다. */
   at: string;
+  /** 파일 내용의 md5. 옮기기와 사본 도구(scripts)가 Supabase 의 것과 견줄 때 쓴다. */
+  etag: string;
 }
 
 const pick = (xml: string, tag: string) => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml)?.[1] ?? "";
@@ -101,6 +103,7 @@ export function parseList(xml: string): { files: R2File[]; next: string | null }
     path: decodeURIComponent(pick(item, "Key")),
     bytes: Number(pick(item, "Size")),
     at: pick(item, "LastModified"),
+    etag: pick(item, "ETag").replace(/&quot;|&#34;|"/g, ""),
   }));
   const next = pick(xml, "IsTruncated") === "true" ? pick(xml, "NextContinuationToken").replaceAll("&amp;", "&") : null;
   if (next === "") throw new Error("R2 목록이 중간에 끊겼다");

@@ -1,5 +1,8 @@
 /*
-  사진 보관함과 여행 기록을 이 컴퓨터에 복사한다. Supabase 에서는 읽기만 한다 — 올리거나 고치거나 지우는 호출이 없다.
+  사진 보관함과 여행 기록을 이 컴퓨터에 복사한다. Supabase 와 R2 에서는 읽기만 한다 — 올리거나 고치거나 지우는 호출이 없다.
+
+  큰 사진은 R2 에 있을 수 있다(lib/r2). 이름의 규칙이 같으므로 Supabase 의 것과 같은 폴더(사진/trip-photos)에 함께 둔다.
+  두 곳에 다 있고 내용이 다르면 앱이 보여 주는 쪽(기록의 full_at)을 받는다.
 
   쓰는 법:  node scripts/backup-photos.mjs            복사
             node scripts/backup-photos.mjs --dry      무엇을 얼마나 받을지만 본다(내려받지 않는다)
@@ -7,6 +10,7 @@
 
   열쇠: 다른 사람의 사진까지 읽어야 해서 비밀 열쇠(SUPABASE_SECRET_KEY)가 필요하다. `.env.migrate.local` 에 둔다.
   Next.js 와 Vercel 은 이 이름의 파일을 읽지 않고, git 도 무시한다(.gitignore 의 .env*). 옮기기가 끝나면 열쇠를 지운다.
+  R2 설정은 `.env.development.local` 에서 읽는다.
 
   여러 번 돌려도 된다. 이미 받아 둔 사진은 내용(md5)을 다시 견줘 같으면 건너뛰고, 새 것과 달라진 것만 받는다.
   달라진 사진의 옛 판은 지우지 않고 `예전판/` 으로 옮긴다. Supabase 에서 사라진 사진도 이 컴퓨터에서는 지우지 않는다.
@@ -17,8 +21,11 @@ import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/p
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
+import { isUuid } from "../lib/r2/path.ts";
+import { isR2Configured, listFolder, readUrl } from "../lib/r2/server.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const PHOTOS = "trip-photos";
 const PAGE = 1000;
 const WORKERS = 6;
 const TRIES = 4;
@@ -43,7 +50,7 @@ function readArgs(argv) {
 }
 
 function readSettings() {
-  for (const name of [".env.migrate.local", ".env.local"]) {
+  for (const name of [".env.migrate.local", ".env.local", ".env.development.local"]) {
     const file = path.join(ROOT, name);
     if (existsSync(file)) process.loadEnvFile(file); // 이미 있는 값은 덮어쓰지 않는다
   }
@@ -72,7 +79,7 @@ async function retry(label, work) {
     } catch (error) {
       if (error instanceof Stop) throw error;
       const status = statusOf(error);
-      if (status === 402) throw new Stop("Supabase 가 사용을 제한했습니다(402). 지금은 사진을 내려받을 수 없습니다.");
+      if (status === 402) throw new Stop("사용이 제한됐습니다(402). 지금은 사진을 내려받을 수 없습니다.");
       if (status === 401 || status === 403) throw new Stop(`열쇠가 맞지 않거나 권한이 없습니다(${status}, ${label}).`);
       if (tryNo >= TRIES) throw new Error(`${label}: ${error?.message ?? error}`);
       await wait(500 * 2 ** (tryNo - 1));
@@ -126,6 +133,39 @@ async function listBucket(supabase, bucket) {
     folders = deeper;
   }
   return files;
+}
+
+/**
+  R2 에 있는 큰 사진을 목록에 더한다. 사진 기록에 나오는 사람과 Supabase 에 폴더가 있는 사람의 폴더를 모두 본다.
+  기록은 R2 라는데 R2 에 없거나 R2 설정이 없으면 멈춘다 — 빠진 채로 "모두 복사했다"고 끝나지 않게.
+*/
+async function addR2(supabase, files) {
+  const rows = await readTable(supabase, "trip_photos", ["id"], ["id"]);
+  const moved = rows.filter((row) => row.full_at === "r2");
+  if (!isR2Configured()) {
+    if (moved.length > 0) throw new Stop(`큰 사진 ${moved.length}장이 R2 에 있는데 R2 설정이 없습니다(.env.development.local).`);
+    return { files, count: 0 };
+  }
+  const folders = files.filter((file) => file.bucket === PHOTOS).map((file) => file.name.split("/")[0]);
+  const owners = [...new Set([...rows.map((row) => String(row.user_id)), ...folders])].filter(isUuid);
+  const onR2 = [];
+  for (const owner of owners) {
+    for (const file of await retry("R2 목록", () => listFolder(owner))) {
+      onR2.push({ bucket: PHOTOS, name: file.path, size: file.bytes, etag: file.etag, updatedAt: file.at, from: "r2" });
+    }
+  }
+  const names = new Set(onR2.map((file) => file.name));
+  const absent = moved.filter((row) => !names.has(row.storage_path)).length;
+  if (absent > 0) throw new Stop(`기록에는 R2 에 있다는 사진 ${absent}장이 R2 에 없습니다. 먼저 까닭을 찾아야 합니다.`);
+
+  const here = new Map(files.filter((file) => file.bucket === PHOTOS).map((file) => [file.name, file]));
+  const shown = new Set(moved.map((row) => row.storage_path));
+  const wanted = onR2.filter((file) => {
+    const other = here.get(file.name);
+    return !other || (shown.has(file.name) && (other.etag !== file.etag || other.size !== file.size));
+  });
+  const replaced = new Set(wanted.map((file) => file.name));
+  return { files: [...files.filter((file) => file.bucket !== PHOTOS || !replaced.has(file.name)), ...wanted], count: onR2.length };
 }
 
 /** 파일 이름이 백업 폴더 밖을 가리키면(../) 쓰지 않는다. */
@@ -211,13 +251,24 @@ async function saveKeepingOld(out, stamp, name, text) {
   await rename(`${full}.part`, full);
 }
 
+async function downloadSupabase(supabase, file, tryNo) {
+  // 덮어쓴 사진은 중간 저장소(CDN)에 옛 판이 남아 있을 수 있어, 주소에 바뀐 시각을 붙여 새로 받는다.
+  const { data } = await ask(
+    supabase.storage.from(file.bucket).download(file.name, { cacheNonce: `${file.updatedAt ?? ""}-${tryNo}` }),
+  );
+  return Buffer.from(await data.arrayBuffer());
+}
+
+async function downloadR2(name) {
+  const response = await fetch(await readUrl(name, 300), { signal: AbortSignal.timeout(120_000) });
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!response.ok) throw Object.assign(new Error(`R2 응답 ${response.status}`), { status: response.status });
+  return bytes;
+}
+
 async function download(supabase, file, full) {
   return retry(`${file.bucket}/${file.name}`, async (tryNo) => {
-    // 덮어쓴 사진은 중간 저장소(CDN)에 옛 판이 남아 있을 수 있어, 주소에 바뀐 시각을 붙여 새로 받는다.
-    const { data } = await ask(
-      supabase.storage.from(file.bucket).download(file.name, { cacheNonce: `${file.updatedAt ?? ""}-${tryNo}` }),
-    );
-    const bytes = Buffer.from(await data.arrayBuffer());
+    const bytes = file.from === "r2" ? await downloadR2(file.name) : await downloadSupabase(supabase, file, tryNo);
     const got = {
       size: bytes.length,
       md5: createHash("md5").update(bytes).digest("hex"),
@@ -299,12 +350,13 @@ async function main() {
 
   const { data: buckets } = await retry("보관함 목록", () => ask(supabase.storage.listBuckets()));
   if (buckets.length === 0) throw new Stop("보관함이 하나도 보이지 않습니다. 열쇠나 주소를 확인해 주세요.");
-  const files = [];
-  for (const bucket of buckets) files.push(...(await listBucket(supabase, bucket.name)));
-  if (files.length === 0) throw new Stop("보관함에 파일이 하나도 보이지 않습니다. 열쇠나 주소를 확인해 주세요.");
+  const stored = [];
+  for (const bucket of buckets) stored.push(...(await listBucket(supabase, bucket.name)));
+  if (stored.length === 0) throw new Stop("보관함에 파일이 하나도 보이지 않습니다. 열쇠나 주소를 확인해 주세요.");
+  const { files, count } = await addR2(supabase, stored);
   refuseSameNames(args.out, files);
   const total = files.reduce((sum, file) => sum + Math.max(0, file.size), 0);
-  console.log(`Supabase 에 있는 파일 ${files.length}개, ${mb(total)}`);
+  console.log(`Supabase 에 있는 파일 ${stored.length}개, R2 에 있는 큰 사진 ${count}개 → 겹치는 것을 빼고 ${files.length}개, ${mb(total)}`);
 
   const release = args.dry ? null : await lock(args.out);
   try {
@@ -368,7 +420,7 @@ async function copyAll({ args, settings, supabase, files }) {
     const info = await stat(localPath(args.out, file)).catch(() => null);
     if (info?.size === file.size) have.add(`${file.bucket}/${file.name}`);
   }
-  const missing = photoPaths.filter((name) => !have.has(`trip-photos/${name}`));
+  const missing = photoPaths.filter((name) => !have.has(`${PHOTOS}/${name}`));
   const bySizeOnly = kept.filter((file) => file.verdict === "size").length;
 
   kept.sort((a, b) => `${a.bucket}/${a.name}`.localeCompare(`${b.bucket}/${b.name}`));

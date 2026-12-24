@@ -65,7 +65,7 @@ describe("R2 주소", () => {
 describe("R2 목록과 지우기", () => {
   const page = (keys: string[], next?: string) =>
     `<?xml version="1.0"?><ListBucketResult><Name>photos</Name>${keys
-      .map((key) => `<Contents><Key>${encodeURIComponent(key)}</Key><Size>10</Size><LastModified>2026-12-24T00:00:00.000Z</LastModified></Contents>`)
+      .map((key) => `<Contents><Key>${encodeURIComponent(key)}</Key><Size>10</Size><LastModified>2026-12-24T00:00:00.000Z</LastModified><ETag>&quot;0123456789abcdef0123456789abcdef&quot;</ETag></Contents>`)
       .join("")}<IsTruncated>${next ? "true" : "false"}</IsTruncated>${next ? `<NextContinuationToken>${next}</NextContinuationToken>` : ""}</ListBucketResult>`;
 
   it("여러 쪽이면 끝까지 받는다", async () => {
@@ -75,8 +75,8 @@ describe("R2 목록과 지우기", () => {
       return new Response(asked.length === 1 ? page(["u/a.webp"], "t&amp;1") : page(["u/b.webp"]));
     });
     expect(await listFolder("u")).toEqual([
-      { path: "u/a.webp", bytes: 10, at: "2026-12-24T00:00:00.000Z" },
-      { path: "u/b.webp", bytes: 10, at: "2026-12-24T00:00:00.000Z" },
+      { path: "u/a.webp", bytes: 10, at: "2026-12-24T00:00:00.000Z", etag: "0123456789abcdef0123456789abcdef" },
+      { path: "u/b.webp", bytes: 10, at: "2026-12-24T00:00:00.000Z", etag: "0123456789abcdef0123456789abcdef" },
     ]);
     expect(asked.map((url) => url.searchParams.get("prefix"))).toEqual(["u/", "u/"]);
     expect(asked[1].searchParams.get("continuation-token")).toBe("t&1");
