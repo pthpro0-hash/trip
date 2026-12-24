@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { dayKey } from "@/lib/photo/grouping";
 import type { Trip } from "@/lib/photo/types";
-import { BUCKET, legacyThumbPath, markerPath, thumbPath } from "./photos";
+import { removePhotoFiles } from "./photos";
 import { removeCopiesOfTrip } from "./postcardCleanup";
 import { fetchOwnTripShare, revokeTripShare } from "./tripShares";
 import { readAll } from "./readAll";
@@ -198,11 +198,7 @@ export async function deleteTrip(
     .eq("user_id", userId);
   if (error) return false;
 
-  const paths = (shots ?? []).map((row) => String(row.storage_path));
-  const files = paths.flatMap((path) => [path, thumbPath(path), markerPath(path), legacyThumbPath(path)]);
-  for (let start = 0; start < files.length; start += 100) {
-    await supabase.storage.from(BUCKET).remove(files.slice(start, start + 100));
-  }
+  await removePhotoFiles(supabase, (shots ?? []).map((row) => String(row.storage_path)));
   return true;
 }
 

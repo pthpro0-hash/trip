@@ -12,6 +12,8 @@ import {
 import { removeCopiesOfPhoto } from "./postcardCleanup";
 import { fetchQuota, isQuotaError } from "./grade";
 import { roomLeft } from "@/lib/grade";
+import { askR2Urls, removeFromR2, uploadToR2 } from "@/lib/r2/client";
+import { r2Reads, r2Writes } from "@/lib/r2/config";
 import { readAll } from "./readAll";
 
 export const BUCKET = "trip-photos";
@@ -131,6 +133,39 @@ type Slot =
   | { kind: "overLimit" }
   | { kind: "unsupported"; name: string };
 
+/** 보관본 하나를 올린 결과. 파일이 놓인 경로와, 그곳이 R2 인지. */
+type FullPut = { path: string; onR2: boolean } | { kind: "failed" } | { kind: "overLimit" };
+
+/** 보관본을 올린다. R2 로 올리게 켜 두었으면 R2 로, 아니면 Supabase 보관함으로(lib/r2/config). */
+async function putFull(supabase: SupabaseClient, userId: string, visitId: string, full: Blob): Promise<FullPut> {
+  if (r2Writes()) {
+    const put = await uploadToR2(visitId, full, typeOf(full));
+    if (put.kind === "stored") return { path: put.path, onR2: true };
+    // 서버가 R2 로 받지 않는다고 할 때만 Supabase 로 간다. 망이 끊긴 것까지 넘기면 비우려던 Supabase 가 조용히 다시 찬다.
+    if (put.kind !== "off") return { kind: put.kind };
+  }
+  // 맨 앞 칸이 사용자 id 라야 보관함 정책이 남의 폴더를 막아 준다.
+  const path = `${userId}/${visitId}/${crypto.randomUUID()}.webp`;
+  const { error } = await supabase.storage
+    .from(BUCKET)
+    .upload(path, full, { contentType: typeOf(full), upsert: false, cacheControl: IMMUTABLE_CACHE });
+  return error ? { kind: "failed" } : { path, onR2: false };
+}
+
+/**
+ * 사진들의 파일을 모두 치운다. 표에서 지운 뒤에 부른다 — R2 쪽 서버는 표에 남아 있는 사진의 보관본은 지우지 않는다.
+ * 보관본이 어느 쪽에 있는지 따지지 않고 두 곳에 함께 말한다. 없는 파일을 지우라는 말은 아무 일도 하지 않는다.
+ */
+export async function removePhotoFiles(supabase: SupabaseClient, paths: string[]): Promise<void> {
+  // 낡은 이름도 함께 치운다. 아직 다시 만들지 않은 사진일 수 있다.
+  const files = paths.flatMap((path) => [path, thumbPath(path), markerPath(path), legacyThumbPath(path)]);
+  const fromR2 = r2Reads() ? removeFromR2(paths) : null;
+  for (let start = 0; start < files.length; start += 100) {
+    await supabase.storage.from(BUCKET).remove(files.slice(start, start + 100));
+  }
+  await fromR2;
+}
+
 /**
  * 줄여 둔 한 장을 보관함에 올리고 표에 잇는다.
  *
@@ -143,14 +178,9 @@ async function putOne(
   target: PhotoPlace,
   shrunk: Shrunk,
 ): Promise<Slot> {
-  // 맨 앞 칸이 사용자 id 라야 보관함 정책이 남의 폴더를 막아 준다.
-  const path = `${userId}/${target.visitId}/${crypto.randomUUID()}.webp`;
-
-  const { error: uploadError } = await supabase.storage
-    .from(BUCKET)
-    .upload(path, shrunk.full, { contentType: typeOf(shrunk.full), upsert: false, cacheControl: IMMUTABLE_CACHE });
-
-  if (uploadError) return { kind: "failed" };
+  const full = await putFull(supabase, userId, target.visitId, shrunk.full);
+  if ("kind" in full) return full;
+  const { path, onR2 } = full;
 
   /*
     작은 판은 없어도 사진은 사진이다. 실패해도 여기서 멈추지 않는다 —
@@ -171,11 +201,14 @@ async function putOne(
     lat: target.lat,
     lng: target.lng,
     is_cover: target.isCover,
+    // Supabase 에 둔 것은 적지 않는다(기본값). photoStore.sql 을 실행하기 전에도 올리기가 되어야 한다.
+    ...(onR2 ? { full_at: "r2" } : {}),
   });
 
   if (rowError) {
     // 아무도 가리키지 않는 파일을 남기지 않는다. 작은 판들도 함께.
     await supabase.storage.from(BUCKET).remove([path, thumbPath(path), markerPath(path)]);
+    if (onR2) await removeFromR2([path]);
     // 보관 한도에 걸려 DB 가 거절했다(supabase/admin.sql) — 망 탓이 아니라 다시 올려도 안 된다.
     return isQuotaError(rowError) ? { kind: "overLimit" } : { kind: "failed" };
   }
@@ -420,6 +453,9 @@ export async function signedUrls(
   }
   if (wanted.length === 0) return urls;
 
+  // 보관본은 R2 에 있을 수 있다. 어느 쪽에 있는지 모르므로 두 곳에 함께 묻는다 — 차례로 물으면 큰 사진이 그만큼 늦게 뜬다.
+  const fromR2 = r2Reads() ? askR2Urls(wanted, seconds) : null;
+
   // 한 번에 너무 많이 달라고 하면 요청이 커져 통째로 실패한다(사진이 천 장을 넘으면 핀 판·목록 판이 모두 안 오던 것). 나눠서 받는다.
   for (let start = 0; start < wanted.length; start += SIGN_CHUNK) {
     const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(wanted.slice(start, start + SIGN_CHUNK), seconds);
@@ -429,6 +465,11 @@ export async function signedUrls(
       urls.set(item.path, item.signedUrl);
       memo?.set(item.path, { url: item.signedUrl, until: now + seconds * 1000 });
     }
+  }
+  // 두 곳에 다 있으면(옮기는 동안) R2 것을 쓴다. Supabase 의 것은 곧 지워진다.
+  for (const [path, url] of (await fromR2) ?? []) {
+    urls.set(path, url);
+    memo?.set(path, { url, until: now + seconds * 1000 });
   }
   if (memo) keepMemo(memo, now);
   return urls;
@@ -705,15 +746,7 @@ export async function deletePhoto(
 
   if (error) return false;
 
-  await supabase.storage
-    .from(BUCKET)
-    // 낡은 이름도 함께 치운다. 아직 다시 만들지 않은 사진일 수 있다.
-    .remove([
-      photo.storagePath,
-      thumbPath(photo.storagePath),
-      markerPath(photo.storagePath),
-      legacyThumbPath(photo.storagePath),
-    ]);
+  await removePhotoFiles(supabase, [photo.storagePath]);
   await syncPhotoCount(supabase, userId, photo.visitId);
   return true;
 }
@@ -801,6 +834,9 @@ const RESHRINK_ROUNDS = 3;
  *
  * 다시 구운 보관본이 지금보다 크면 건드리지 않는다 — 가볍게 하려는
  * 일이 무겁게 만들면 안 된다.
+ *
+ * Supabase 에 있는 보관본만 다룬다. R2 에 있는 것은 무거운 사진으로 잡지
+ * 않는다(storageSweep 의 classifyFiles).
  */
 export async function reshrinkPhotos(
   supabase: SupabaseClient,

@@ -1,3 +1,5 @@
+import { fetchPhoto } from "@/lib/r2/client";
+
 /*
   사진을 SVG 안에 심을 수 있는 글자로 바꾼다.
 
@@ -34,7 +36,7 @@ export interface InlineOptions {
 export async function inlinePhoto(url: string, options: InlineOptions = {}): Promise<string | null> {
   const { edge = INLINE_EDGE, square = true, quality = INLINE_QUALITY } = options;
   try {
-    const response = await fetch(url);
+    const response = await fetchPhoto(url);
     if (!response.ok) return null;
 
     const bitmap = await createImageBitmap(await response.blob());

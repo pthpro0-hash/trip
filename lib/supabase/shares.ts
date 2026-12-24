@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchPhoto } from "@/lib/r2/client";
 import { SUPABASE_URL } from "./config";
 import { thumbUrls } from "./photos";
 import { isSnapshot, newShareId, type ShareScope, type ShareSnapshot } from "@/lib/share";
@@ -173,7 +174,7 @@ export async function publishShare(supabase: SupabaseClient, input: PublishInput
       const [path, file] = next;
       try {
         const url = urls.get(path);
-        const response = url ? await fetch(url) : null;
+        const response = url ? await fetchPhoto(url) : null;
         if (!response?.ok) throw new Error("download failed");
         const blob = await response.blob();
         // 보관함은 그림만 받는다. 형식을 못 밝힌 것은 webp 로 적는다(목록 판은 webp 다).

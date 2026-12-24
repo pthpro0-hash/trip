@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { listR2, removeFromR2 } from "@/lib/r2/client";
+import { r2Reads } from "@/lib/r2/config";
 import { BUCKET, markerPath, thumbPath } from "./photos";
 
 /*
@@ -14,11 +16,16 @@ import { BUCKET, markerPath, thumbPath } from "./photos";
 
   보관함은 사용자마다 폴더 하나(<사용자 id>/<방문 id>/<파일>)라 제 폴더만
   훑고 제 파일만 지운다. 보관함 정책도 그렇게 막고 있다.
+
+  보관본은 R2 에 있을 수도 있다(lib/r2). 폴더와 이름의 규칙이 같으므로 두 곳의
+  목록을 합쳐서 본다.
 */
 
 export interface StoredFile {
   path: string;
   bytes: number;
+  /** R2 에 있는 파일. */
+  onR2?: boolean;
 }
 
 export type FileKind = "full" | "thumb" | "marker";
@@ -31,7 +38,7 @@ export interface StorageReport {
   orphanBytes: number;
   /** 기록에 있는 사진 수. */
   photoCount: number;
-  /** 보관본이 무거운 사진. 경로는 보관본, 크기는 세 판을 더한 것. */
+  /** 보관본이 무거운 사진. 경로는 보관본, 크기는 세 판을 더한 것. R2 에 있는 것은 넣지 않는다. */
   heavy: StoredFile[];
   heavyBytes: number;
 }
@@ -89,6 +96,8 @@ export function classifyFiles(files: StoredFile[], photoPaths: string[]): Storag
   const orphans: StoredFile[] = [];
   const fullBytes = new Map<string, number>();
   const photoBytes = new Map<string, number>();
+  // 다시 줄이기는 Supabase 의 파일을 덮어쓴다. R2 에 있는 사진에 하면 R2 의 것은 그대로고 Supabase 에 한 벌이 더 생긴다.
+  const onR2 = new Set(files.filter((file) => file.onR2).map((file) => file.path));
   for (const file of files) {
     const kind = kindOf.get(file.path);
     if (kind) {
@@ -96,7 +105,7 @@ export function classifyFiles(files: StoredFile[], photoPaths: string[]): Storag
       used[kind].bytes += file.bytes;
       const owner = kind === "full" ? file.path : ownerOf.get(file.path)!;
       photoBytes.set(owner, (photoBytes.get(owner) ?? 0) + file.bytes);
-      if (kind === "full") fullBytes.set(file.path, file.bytes);
+      if (kind === "full" && !onR2.has(file.path)) fullBytes.set(file.path, file.bytes);
     } else {
       orphans.push(file);
     }
@@ -155,6 +164,19 @@ async function allPhotoPaths(supabase: SupabaseClient, userId: string): Promise<
   return paths.length === count ? paths : null;
 }
 
+/** 올린 지 이만큼 지나지 않은 R2 파일은 주인이 없어 보여도 그냥 둔다 — 지금 올리는 중이라 기록이 아직 안 적힌 것일 수 있다. */
+const R2_SETTLE_MS = 60 * 60 * 1000;
+
+/** R2 에 있는 내 보관본. 켜 두지 않았으면 없다. */
+async function filesOnR2(photoPaths: string[]): Promise<StoredFile[]> {
+  if (!r2Reads()) return [];
+  const known = new Set(photoPaths);
+  const settled = Date.now() - R2_SETTLE_MS;
+  return (await listR2())
+    .filter((file) => known.has(file.path) || Date.parse(file.at) < settled)
+    .map(({ path, bytes }) => ({ path, bytes, onR2: true }));
+}
+
 /**
  * 내 보관함을 훑어 기록과 맞춰 본다. 못 훑었으면 null — 모르는 채로
  * 지우지 않는다.
@@ -178,7 +200,7 @@ export async function scanStorage(
       }
       onProgress?.(index + 1, folders.length);
     }
-    return classifyFiles(files, photoPaths);
+    return classifyFiles([...files, ...(await filesOnR2(photoPaths))], photoPaths);
   } catch {
     return null;
   }
@@ -193,12 +215,18 @@ export async function sweepOrphans(
 ): Promise<number> {
   // 제 폴더 밖의 것은 목록에 있어도 건드리지 않는다.
   const mine = orphans.filter((file) => file.path.startsWith(`${userId}/`));
+  const here = mine.filter((file) => !file.onR2);
+  const onR2 = mine.filter((file) => file.onR2);
   let removed = 0;
-  for (let start = 0; start < mine.length; start += 100) {
-    const batch = mine.slice(start, start + 100).map((file) => file.path);
+  for (let start = 0; start < here.length; start += 100) {
+    const batch = here.slice(start, start + 100).map((file) => file.path);
     const { data, error } = await supabase.storage.from(BUCKET).remove(batch);
     if (!error) removed += data?.length ?? batch.length;
-    onProgress?.(Math.min(start + 100, mine.length), mine.length);
+    onProgress?.(Math.min(start + 100, here.length), mine.length);
+  }
+  if (onR2.length > 0) {
+    removed += await removeFromR2(onR2.map((file) => file.path));
+    onProgress?.(mine.length, mine.length);
   }
   return removed;
 }

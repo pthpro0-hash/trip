@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchPhoto } from "@/lib/r2/client";
 import { POSTCARD_PHOTOS_MAX, buildPostcardSnapshot, newPostcardId } from "@/lib/mailbox";
 import { postcardFromBlob } from "@/lib/photo/resize";
 import { thumbUrls } from "./photos";
@@ -111,7 +112,7 @@ export async function sendPostcard(supabase: SupabaseClient, input: SendPostcard
         const [path, file] = next;
         try {
           const url = urls.get(path);
-          const response = url ? await fetch(url) : null;
+          const response = url ? await fetchPhoto(url) : null;
           if (!response?.ok) throw new Error("download failed");
           const downloaded = await response.blob();
           // 보통 크기(640px)는 목록 판(960px)을 한 번 더 줄인다. 선명(960px)은 그대로 쓴다.

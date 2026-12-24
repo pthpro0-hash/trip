@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchPhoto } from "@/lib/r2/client";
 import { thumbUrls } from "./photos";
 import { SHARE_BUCKET, sweepFolder } from "./shares";
 import { newShareId } from "@/lib/share";
@@ -129,7 +130,7 @@ export async function publishTripShare(
       const [path, file] = next;
       try {
         const url = urls.get(path);
-        const response = url ? await fetch(url) : null;
+        const response = url ? await fetchPhoto(url) : null;
         if (!response?.ok) throw new Error("download failed");
         const { error } = await put(file, await response.blob());
         if (error) throw error;
