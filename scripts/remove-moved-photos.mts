@@ -4,6 +4,7 @@
   쓰는 법:  npx tsx scripts/remove-moved-photos.mts              무엇을 지울지만 본다
             npx tsx scripts/remove-moved-photos.mts --go         지운다
             npx tsx scripts/remove-moved-photos.mts --go --limit 5   다섯 장만
+            --now 를 붙이면 아래 2번(24시간)만 보지 않는다. 옛 주소를 기억하는 기기에서 큰 사진이 하루쯤 흐릿할 수 있다.
 
   지우는 것은 큰 사진(주인/방문/파일.webp)뿐이다. 목록용·핀용 작은 판과 R2 의 파일, 사진 기록은 건드리지 않는다.
   한 장이라도 아래가 하나라도 아니면 그 사진은 지우지 않고 알린다.
@@ -24,12 +25,12 @@ const SETTLE_MS = 24 * 60 * 60 * 1000;
 const BATCH = 50;
 
 /** 이 사진의 옛 파일을 지우면 안 되는 까닭. 지워도 되면 null. */
-async function whyKeep(row: Row, old: Stored, moved: R2File | undefined): Promise<string | null> {
+async function whyKeep(row: Row, old: Stored, moved: R2File | undefined, early: boolean): Promise<string | null> {
   if (!isFullPath(row.storage_path) || ownerOf(row.storage_path) !== row.user_id) return "경로가 규칙과 다릅니다";
   if (!moved) return "R2 에 없습니다";
   if (moved.bytes !== old.size || moved.etag !== old.etag) return "R2 의 것과 내용이 다릅니다";
   const age = Date.now() - Date.parse(moved.at);
-  if (!(age >= SETTLE_MS)) return "R2 로 옮긴 지 24시간이 안 됐습니다";
+  if (!early && !(age >= SETTLE_MS)) return "R2 로 옮긴 지 24시간이 안 됐습니다";
   if (!(await localCopy(row.storage_path, old))) return "컴퓨터 사본이 없거나 내용이 다릅니다";
   return null;
 }
@@ -42,7 +43,9 @@ function report(kept: Map<string, string[]>) {
 }
 
 async function main() {
-  const args = readArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const early = argv.includes("--now");
+  const args = readArgs(argv.filter((arg) => arg !== "--now"));
   const supabase = connect();
 
   const rows = await readRows(supabase);
@@ -59,7 +62,7 @@ async function main() {
   const keep = (path: string, why: string) => kept.set(why, [...(kept.get(why) ?? []), path]);
   const ready: Row[] = [];
   await inLanes(old, async (row) => {
-    const why = await whyKeep(row, before.get(row.storage_path)!, onR2.get(row.storage_path));
+    const why = await whyKeep(row, before.get(row.storage_path)!, onR2.get(row.storage_path), early);
     if (why) keep(row.storage_path, why);
     else ready.push(row);
   });
