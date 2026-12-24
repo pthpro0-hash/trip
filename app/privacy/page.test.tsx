@@ -87,10 +87,47 @@ describe("개인정보처리방침 · 가족 사진첩", () => {
   });
 });
 
+describe("개인정보처리방침 · 맡기는 곳과 국외 이전", () => {
+  const text = () => render(<PrivacyPage />).container.textContent ?? "";
+
+  it("해외에 맡기는 업체마다 받는 곳·정보·나라·때와 방법·목적과 기간을 모두 적는다", () => {
+    const { container } = render(<PrivacyPage />);
+    for (const [name, contact] of [
+      ["Supabase Pte. Ltd.", "privacy@supabase.com"],
+      ["Cloudflare, Inc.(미국)", "dpo@cloudflare.com"],
+      ["Vercel Inc.(미국)", "privacy@vercel.com"],
+    ]) {
+      const item = [...container.querySelectorAll("li")].find((li) => li.querySelector(":scope > strong")?.textContent === name);
+      for (const part of [`연락처: ${contact}`, "맡기는 정보:", "보관하는 곳:", "보내는 때와 방법:", "맡기는 목적과 기간:"]) {
+        expect(item?.textContent, `${name} ${part}`).toContain(part);
+      }
+    }
+  });
+
+  it("큰 사진이 언제부터 Cloudflare 에 있는지, 나라가 정해져 있지 않다는 것까지 숨김없이 적는다", () => {
+    const t = text();
+    expect(t).toContain("2026년 12월 24일부터 그렇게 하고 있습니다");
+    expect(t).toContain("다른 지역에 보관될 수도 있습니다");
+  });
+
+  it("사진의 촬영 위치를 카카오에 보낸다고 적는다 — 보내지 않는다고 적으면 거짓이다(app/api/place)", () => {
+    const t = text();
+    expect(t).toContain("사진의 촬영 위치(좌표)만 운영자 서버가 카카오의 장소 조회 서비스에 보냅니다");
+    expect(t).toContain("한국관광공사 · 기상청 — 여행지 정보와 날씨(이용자의 개인정보를 보내지 않습니다)");
+  });
+
+  it("원하지 않을 때 거부하는 길과 그때 못 쓰는 것을 적는다", () => {
+    const t = text();
+    expect(t).toContain("탈퇴를 요청하실 수 있습니다");
+    expect(t).toContain("사진을 올리지 않으시면 됩니다");
+    expect(t).toContain("기능을 쓰실 수 없습니다");
+  });
+});
+
 describe("시행일", () => {
   it("방침과 약관 모두 시행일이 적혀 있고, 빈칸 안내가 남아 있지 않다", () => {
     for (const [Page, date] of [
-      [PrivacyPage, "2026년 10월 14일"],
+      [PrivacyPage, "2027년 1월 2일"],
       [TermsPage, "2026년 10월 1일"],
     ] as const) {
       const t = render(<Page />).container.textContent ?? "";

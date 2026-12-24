@@ -1,14 +1,51 @@
 import type { Metadata } from "next";
 import { Article, Bullets, LegalDocument } from "@/components/legal/LegalDocument";
+import { POLICY_EFFECTIVE } from "@/lib/policyNotice";
 
 export const metadata: Metadata = {
   title: "개인정보처리방침",
   description: "내 여행 스케치가 어떤 정보를 어떻게 다루는지 알려드립니다.",
 };
 
+/** 정보를 맡기는 업체 하나. 국외에 맡길 때 알려야 하는 것(받는 곳·정보·나라·때와 방법·목적과 기간)을 빠짐없이 적게 한다. */
+function Keeper({ name, contact, what, where, how, why }: Record<"name" | "contact" | "what" | "where" | "how" | "why", string>) {
+  return (
+    <>
+      <strong className="text-text">{name}</strong>
+      <Bullets
+        items={[
+          `연락처: ${contact}`,
+          `맡기는 정보: ${what}`,
+          `보관하는 곳: ${where}`,
+          `보내는 때와 방법: ${how}`,
+          `맡기는 목적과 기간: ${why}`,
+        ]}
+      />
+    </>
+  );
+}
+
 export default function PrivacyPage() {
   return (
-    <LegalDocument title="개인정보처리방침" effectiveDate="2026년 10월 14일">
+    <LegalDocument title="개인정보처리방침" effectiveDate={POLICY_EFFECTIVE}>
+      <section className="flex flex-col gap-2 rounded-2xl bg-accent-soft p-4 text-[15px] leading-[1.75] text-text-muted">
+        <h2 className="text-[17px] font-semibold tracking-tight text-text">이번에 달라지는 점</h2>
+        <Bullets
+          items={[
+            <>
+              <strong className="text-text">크게 볼 때 쓰는 사진을 Cloudflare에 보관합니다.</strong> 사진이 늘어 보관할 자리가
+              모자라서 2026년 12월 24일부터 그렇게 하고 있습니다. 사진을 볼 수 있는 사람은 전과 같습니다.
+            </>,
+            "정보를 맡기는 업체마다 연락처, 맡기는 정보, 보관하는 곳, 기간을 더 자세히 적었습니다(6항).",
+            <>
+              <strong className="text-text">잘못 적은 것을 바로잡았습니다.</strong> 이전 방침에는 카카오에 개인정보를 보내지
+              않는다고 적었지만, 국내에서 찍은 사진에 장소 이름을 붙이려고 촬영 위치(좌표)를 카카오에 보내 왔습니다(2항, 6항).
+            </>,
+          ]}
+        />
+        <p>모으는 정보와 쓰는 목적은 달라지지 않습니다. 이전 방침은 2026년 10월 14일부터 시행했습니다.</p>
+      </section>
+
       <Article heading="들어가며">
         <p>
           박태희(이하 &ldquo;운영자&rdquo;)는 내 여행 스케치를 운영하면서 이용자의 개인정보를
@@ -26,7 +63,7 @@ export default function PrivacyPage() {
         <p>
           로그인하기 전에 사진으로 여행을 만들어 보시다가 기록을 위해 로그인하시는 경우, 이어서 기록하실 수 있도록 고르신 사진을
           줄인 사본과 찾아낸 여행 정보를 이용자의 브라우저 저장소(IndexedDB)에 잠시 보관합니다. 이 정보는 운영자 서버로 전송되지
-          않으며, 기록을 마치거나 ‘버리기’를 누르거나 로그아웃하면 지워지고, 그렇지 않아도 6시간이 지나면 다시 열 때 지워집니다.
+          않으며(장소 이름을 찾을 때 쓰는 촬영 위치만 2항과 같이 운영자 서버를 거칩니다), 기록을 마치거나 ‘버리기’를 누르거나 로그아웃하면 지워지고, 그렇지 않아도 6시간이 지나면 다시 열 때 지워집니다.
         </p>
         <p>회원으로 가입하시면 다음을 모읍니다.</p>
         <Bullets
@@ -57,6 +94,7 @@ export default function PrivacyPage() {
           items={[
             "“내 주변”을 누르셨을 때 기기의 현재 위치를 받아 가까운 여행지를 정렬합니다. 이 위치는 브라우저 안에서만 쓰이고 서버에 저장하지 않습니다.",
             "이용자가 올린 사진에 촬영 위치가 들어 있으면, 그 사진이 어디에서 찍혔는지 알아내어 여행 기록에 함께 보관합니다.",
+            "국내에서 찍은 사진은 장소 이름을 붙이기 위해, 사진의 촬영 위치(좌표)만 운영자 서버가 카카오의 장소 조회 서비스에 보냅니다. 이용자의 접속 정보와 사진은 보내지 않습니다.",
             "해외에서 찍은 사진은 나라와 지역 이름(예: 영국 런던)을 붙이기 위해, 사진의 촬영 위치(좌표)만 운영자 서버가 OpenStreetMap의 장소 조회 서비스(Nominatim)에 보냅니다. 이용자의 접속 정보와 사진은 보내지 않습니다.",
             "해외 여행을 지도로 보실 때(“해외 보기”)는 지도 바탕 그림을 OpenStreetMap 재단의 지도 서버에서 받습니다. 이때 보고 계신 지역의 좌표 범위와 접속 정보(IP 주소 등)가 그 서버에 전달되며, 사진과 여행 기록은 전달되지 않습니다.",
           ]}
@@ -93,7 +131,7 @@ export default function PrivacyPage() {
         <p>
           &ldquo;가족 공유&rdquo;를 쓰시면, 초대 링크를 수락한 가족이{" "}
           <strong className="text-text">이용자의 여행 기록 전체</strong>(여행·다녀온 곳·사진·촬영
-          위치·동행자·메모·그해의 한 줄)를 이용자가 정한 번한 안에서 볼 수 있습니다. 링크로 보여 주기와 달리
+          위치·동행자·메모·그해의 한 줄)를 이용자가 정한 권한 안에서 볼 수 있습니다. 링크로 보여 주기와 달리
           흐리거나 가리지 않은 기록 그대로 보이며, 권한이 &lsquo;수정만&rsquo;이면 고칠 수 있고
           &lsquo;추가도 가능&rsquo;이면 사진과 여행을 올리고 삭제할 수도 있습니다. 가족이 올린 사진과
           여행은 이용자의 기록으로 쌓이며, 누가 올렸는지는 따로 적지 않습니다. 연결된 두 사람은 서로의
@@ -121,7 +159,7 @@ export default function PrivacyPage() {
       <Article heading="4. 보관 기간">
         <p>
           개인정보는 <strong className="text-text">회원 탈퇴 시 지체 없이 파기</strong>합니다. 올리신
-          사진도 함께 삭제되며 복구할 수 없습니다.
+          사진도 보관한 곳(6항) 모두에서 함께 삭제되며 복구할 수 없습니다.
         </p>
         <p>
           가족 공유는 이용자가 가족을 해제하거나 가족이 직접 나가면 <strong className="text-text">그 즉시
@@ -161,31 +199,68 @@ export default function PrivacyPage() {
 
       <Article heading="6. 처리를 맡기는 곳과 국외 이전">
         <p>
-          서비스를 운영하기 위해 아래 업체의 설비를 이용합니다. 이들 업체의 서버는{" "}
-          <strong className="text-text">해외에 있을 수 있습니다.</strong>
+          서비스를 제공하는 데 필요해서 아래 업체에 정보를 맡깁니다(개인정보 보호법 제28조의8 제1항 제3호).{" "}
+          <strong className="text-text">세 업체 모두 해외 회사이고, 정보도 해외에 보관됩니다.</strong>
         </p>
         <Bullets
           items={[
-            <>
-              <strong className="text-text">Supabase</strong> — 회원 정보와 여행 기록·사진 보관 · 보관 위치
-              호주(시드니)
-            </>,
-            <>
-              <strong className="text-text">Vercel</strong> — 서비스 운영과 접속 기록 · 처리 위치 호주
-              (시드니), 접속 기록 일부는 미국에 보관될 수 있음
-            </>,
+            <Keeper
+              key="supabase"
+              name="Supabase Pte. Ltd."
+              contact="privacy@supabase.com"
+              what="회원 정보, 여행 기록, 목록과 지도에 쓰는 작은 사진, 엽서와 링크로 보여 주려고 복사한 사진, 서비스 이용 내역"
+              where="호주(시드니)"
+              how="로그인하시거나 기록·사진을 올리고 보실 때마다, 암호화된 통신(HTTPS)으로"
+              why="로그인과 기록 보관 · 기록을 지우시거나 탈퇴하실 때까지"
+            />,
+            <Keeper
+              key="cloudflare"
+              name="Cloudflare, Inc.(미국)"
+              contact="dpo@cloudflare.com"
+              what="크게 볼 때 쓰는 사진, 계정과 사진을 구분하는 무작위 번호, 접속 정보(IP 주소 등). 이름과 이메일은 보내지 않으며, 사진 파일에서 촬영 위치는 빼고 보냅니다"
+              where="아시아·태평양 지역으로 지정해 두었습니다. 어느 나라인지는 Cloudflare가 정하며, 다른 지역에 보관될 수도 있습니다"
+              how="사진을 올리거나 크게 보실 때마다, 암호화된 통신(HTTPS)으로"
+              why="사진을 보관하고 보여 드리는 것 · 사진을 지우시거나 탈퇴하실 때까지"
+            />,
+            <Keeper
+              key="vercel"
+              name="Vercel Inc.(미국)"
+              contact="privacy@vercel.com"
+              what="접속 기록(IP 주소, 접속한 때, 기기와 브라우저 종류)과 화면을 보여 드리는 동안 거쳐 가는 정보"
+              where="호주(시드니). 접속 기록 일부는 미국에 보관될 수 있습니다"
+              how="서비스를 여실 때마다, 암호화된 통신(HTTPS)으로"
+              why="서비스 운영과 오류 확인 · 접속 기록은 Vercel이 정한 기간 동안"
+            />,
+          ]}
+        />
+        <p>이 밖에 다음 서비스를 함께 씁니다.</p>
+        <Bullets
+          items={[
             <>
               <strong className="text-text">카카오 · 구글</strong> — 로그인 인증
             </>,
             <>
-              <strong className="text-text">한국관광공사 · 기상청 · 카카오</strong> — 여행지 정보,
-              날씨, 지도 제공(이용자의 개인정보를 보내지 않습니다)
+              <strong className="text-text">카카오</strong> — 지도와 장소 찾기. 국내 사진의 촬영 위치(좌표)와 장소를 찾을 때
+              적으신 말을 운영자 서버가 보냅니다. 지도를 보실 때는 보고 계신 지역과 접속 정보(IP 주소 등)가 카카오에
+              전달됩니다. 사진과 여행 기록은 보내지 않습니다
+            </>,
+            <>
+              <strong className="text-text">OpenStreetMap</strong> — 해외 사진의 장소 이름과 해외 지도(2항에 적은 것만
+              전달됩니다)
+            </>,
+            <>
+              <strong className="text-text">jsDelivr</strong> — 글꼴. 화면을 여실 때 접속 정보(IP 주소 등)가 전달됩니다
+            </>,
+            <>
+              <strong className="text-text">한국관광공사 · 기상청</strong> — 여행지 정보와 날씨(이용자의 개인정보를 보내지
+              않습니다)
             </>,
           ]}
         />
         <p>
-          국외 이전을 원하지 않으시면 회원가입을 하지 않고 둘러보기만 이용하시거나, 가입 후
-          탈퇴하실 수 있습니다.
+          해외에 맡기는 것을 원하지 않으시면 회원가입을 하지 않고 둘러보기만 이용하시거나, 가입하신 뒤에는 10항의 연락처로
+          탈퇴를 요청하실 수 있습니다. 사진만 맡기고 싶지 않으시면 사진을 올리지 않으시면 됩니다. 이때는 여행 기록이나 사진 보관
+          기능을 쓰실 수 없습니다.
         </p>
       </Article>
 

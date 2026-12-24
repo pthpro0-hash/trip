@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LoginButtons } from "@/components/auth/LoginButtons";
+import { PolicyNotice } from "@/components/legal/PolicyNotice";
 import { getEnabledProviders } from "@/lib/auth/enabledProviders";
 import { getCurrentUser } from "@/lib/supabase/server";
 
@@ -65,6 +66,8 @@ export default async function LoginPage({
         </Link>
         에 동의하신 것으로 봅니다.
       </p>
+
+      <PolicyNotice />
     </main>
   );
 }

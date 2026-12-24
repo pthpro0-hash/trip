@@ -12,6 +12,7 @@ import { countPendingSuggestions, isAdmin } from "@/lib/supabase/spotSuggestions
 import { fetchUnreadHeartCount, fetchUnreadReplyCount } from "@/lib/supabase/postcards";
 import { fetchGradeRequests, fetchQuota } from "@/lib/supabase/grade";
 import { fetchTripStats } from "@/lib/supabase/trips";
+import { PolicyNotice } from "@/components/legal/PolicyNotice";
 import { PhotoQuota } from "./PhotoQuota";
 
 /*
@@ -272,6 +273,8 @@ export function MyInfoView({
           </button>
         )}
       </header>
+
+      <PolicyNotice />
 
       {state === "login" ? (
         <section className="flex flex-col items-start gap-3 rounded-2xl bg-accent-soft p-4">
